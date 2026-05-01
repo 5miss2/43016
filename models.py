@@ -36,20 +36,63 @@ class User(db.Model):
 class Prize(db.Model):
     __tablename__ = 'prizes'
     
+    TYPE_PHYSICAL = 'physical'
+    TYPE_VIRTUAL = 'virtual'
+    TYPE_COUPON = 'coupon'
+    TYPE_NONE = 'none'
+    
+    VALID_TYPES = [TYPE_PHYSICAL, TYPE_VIRTUAL, TYPE_COUPON, TYPE_NONE]
+    
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    type = db.Column(db.String(50), nullable=False)  # 如：physical, virtual, coupon, none
+    type = db.Column(db.String(50), nullable=False, default=TYPE_PHYSICAL)
     image_url = db.Column(db.String(255), nullable=True)
     total_stock = db.Column(db.Integer, default=0)
     remaining_stock = db.Column(db.Integer, default=0)
-    probability = db.Column(db.Float, default=0.0)  # 中奖概率，范围0-1
+    probability = db.Column(db.Float, default=0.0)
     is_active = db.Column(db.Boolean, default=True)
-    sort_order = db.Column(db.Integer, default=0)  # 排序顺序
+    is_deleted = db.Column(db.Boolean, default=False)
+    sort_order = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     winning_records = db.relationship('WinningRecord', backref='prize', lazy=True)
+    
+    @staticmethod
+    def validate_type(prize_type):
+        return prize_type in Prize.VALID_TYPES
+    
+    @staticmethod
+    def validate_stock(total_stock, remaining_stock):
+        if total_stock < 0 or remaining_stock < 0:
+            return False, '库存值不能为负数'
+        if remaining_stock > total_stock:
+            return False, '剩余库存不能大于总库存'
+        return True, None
+    
+    @staticmethod
+    def validate_probability(probability):
+        if probability < 0 or probability > 1:
+            return False, '中奖概率必须在0到1之间'
+        return True, None
+    
+    def has_stock(self):
+        return self.remaining_stock > 0
+    
+    def get_stock_usage_rate(self):
+        if self.total_stock == 0:
+            return 0.0
+        return (self.total_stock - self.remaining_stock) / self.total_stock
+    
+    def get_type_label(self):
+        type_labels = {
+            Prize.TYPE_PHYSICAL: '实物奖品',
+            Prize.TYPE_VIRTUAL: '虚拟奖品',
+            Prize.TYPE_COUPON: '优惠券',
+            Prize.TYPE_NONE: '无奖品（谢谢参与）'
+        }
+        return type_labels.get(self.type, '未知类型')
     
     def to_dict(self):
         return {
@@ -57,13 +100,20 @@ class Prize(db.Model):
             'name': self.name,
             'description': self.description,
             'type': self.type,
+            'type_label': self.get_type_label(),
             'image_url': self.image_url,
             'total_stock': self.total_stock,
             'remaining_stock': self.remaining_stock,
+            'used_stock': self.total_stock - self.remaining_stock,
+            'stock_usage_rate': round(self.get_stock_usage_rate() * 100, 2),
             'probability': self.probability,
+            'probability_percent': round(self.probability * 100, 2),
             'is_active': self.is_active,
+            'is_deleted': self.is_deleted,
+            'has_stock': self.has_stock(),
             'sort_order': self.sort_order,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }
 
 class LotteryRule(db.Model):
